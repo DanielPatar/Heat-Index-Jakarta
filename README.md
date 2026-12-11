@@ -1,51 +1,64 @@
-# Prediksi Heat Index Jakarta — Versi Lanjutan (Fase 0–6)
+# Jakarta Heat Index Early-Warning System
 
-Kelanjutan proyek UTS ML: dari "regresi 1 jam ke depan" menjadi **sistem prakiraan Heat Index multi-horizon (1–72 jam), probabilistik, dan dapat dijelaskan**, lengkap dengan API dan dashboard.
-Roadmap: https://claude.ai/artifact/FyeLJ4fTnoEchzC7wADvaK
+Hourly **Heat Index (HI) forecasts for Jakarta, 1–72 hours ahead**, with uncertainty intervals, a next-day hot-day probability and a spatial risk map. It began as a university ML assignment, a one-hour SVR regression, and grew into an honest forecasting benchmark plus a working early-warning service.
 
-## Struktur
+**Live demo:** _coming soon_ <!-- replace with your https://....streamlit.app link -->
+&nbsp;·&nbsp; **Daily forecast archive:** [`outputs/latest.json`](outputs/latest.json), refreshed every day at 07:00 WIB by GitHub Actions
 
-```
-src/hi_lib.py                 rumus HI NWS lengkap, fitur bebas kebocoran, split waktu, metrik, uji Diebold-Mariano
-src/forecast_service.py       inti layanan prakiraan (latih bundle produksi, tarik data Open-Meteo, prakiraan 72 jam)
-notebooks/00_…07_*.ipynb      satu notebook per fase (06 = fitur NWP, 07 = tren 1990–2025) (sudah dieksekusi, output tersimpan); versi .py = sumber jupytext
-results/                      tabel hasil (CSV) tiap fase
-figures/                      figur siap paper
-models/                       model terlatih (LightGBM per horizon, kuantil, LSTM/TCN, bundle produksi)
-scripts/                      unduh data (riwayat 1990–2025, grid spasial, Earth Engine), latih produksi, pipeline harian
-app/api.py, app/dashboard.py  FastAPI dan Streamlit
-tests/                        tes unit (rumus HI vs tabel NWS, fitur tidak memakai masa depan, split tanpa tumpang tindih)
-.github/workflows/            jadwal prakiraan harian 07.00 WIB
-```
+![Dashboard: 72-hour forecast with 80% interval](docs/dashboard_forecast.png)
 
-## Menjalankan
+## Key results (hold-out test on all of 2025)
+
+| | Result |
+|---|---|
+| Original coursework model (SVR, current-hour features) | RMSE 2.84 °F at 1 h, only **3% better than a naive persistence baseline** |
+| LightGBM + engineered lag, calendar and radiation features | RMSE **1.87 °F** at 1 h (**36% better** than persistence) |
+| Adding leakage-free ECMWF weather forecasts (NWP) | 24 h RMSE **3.44 → 2.90 °F** (−16%, Diebold-Mariano p < 0.001) |
+| Uncertainty (conformalized quantile regression) | 80% and 95% intervals with calibrated coverage (0.93–0.95 for 95%) |
+| Next-day hot-day warning (daily max HI ≥ 100 °F) | Brier skill score **0.12 → 0.35** and ROC-AUC 0.85 with NWP |
+
+Other findings:
+- LightGBM and SARIMA are statistically tied beyond 3 h.
+- LSTM and TCN (PyTorch) do not beat gradient boosting on this data.
+- Without NWP, skill against climatology falls to about zero by 72 h.
+- In ERA5 data for 1990–2025, days with HI ≥ 100 °F rose from about 34 to 96 per year.
+
+![RMSE by horizon, with and without NWP features](figures/f6_nwp_error_vs_horizon.png)
+
+## What's inside
+
+| Part | Description |
+|---|---|
+| `src/hi_lib.py` | Full NWS Heat Index algorithm, leakage-free features, time splits, metrics, Diebold-Mariano test |
+| `src/forecast_service.py` | Production forecasting: per-horizon LightGBM, quantile models + CQR, warning model, Open-Meteo fetchers |
+| `notebooks/00–07` | One executed notebook per phase: evaluation protocol, tabular models, multi-horizon + deep learning, uncertainty and extremes, SHAP, spatial analysis, NWP features, 1990–2025 trend. Notebooks are written in Indonesian. |
+| `app/dashboard.py` | Streamlit dashboard with backtest and live modes, plus the spatial risk map |
+| `app/api.py` | FastAPI endpoint returning the 72-hour forecast as JSON |
+| `.github/workflows/` | Daily forecast job (07:00 WIB) that commits results to `outputs/` |
+| `tests/` | Unit tests: HI formula against NWS tables, no future leakage in features, non-overlapping splits |
+
+![Spatial heat-risk map](docs/dashboard_map.png)
+
+## Evaluation protocol
+- **Target:** NWS Heat Index, full algorithm (Steadman + Rothfusz + adjustments). The coursework's Rothfusz-only formula is wrong for about 46% of hours.
+- **Splits:** train on 2023–2024, test on all of 2025. Tuning uses only rolling-origin CV with a 24-hour gap.
+- **Baselines:** every model is compared with persistence, a 24-hour seasonal naive forecast and month × hour climatology, using skill scores and Diebold-Mariano tests.
+- **NWP leakage rule:** for horizon *h*, only use forecasts issued at least ⌈h/24⌉ days before the valid time.
+
+## Run locally
 
 ```bash
 pip install -r requirements.txt
-python -m pytest tests                       # 13 tes
-cd notebooks && jupyter lab                  # jalankan 00 → 05 berurutan (01 menyimpan parameter yang dipakai 02–04)
-python scripts/train_production.py --nwp data/nwp_ecmwf_ifs025.csv --out models/hi_bundle_nwp.joblib   # model terbaik (pakai NWP)
-uvicorn app.api:app --reload                 # http://127.0.0.1:8000/docs
-streamlit run app/dashboard.py               # mode "Uji mundur" bisa tanpa internet
-python scripts/daily_pipeline.py             # butuh internet (Open-Meteo)
+python -m pytest tests                  # 13 tests
+streamlit run app/dashboard.py          # backtest mode works offline
+uvicorn app.api:app --reload            # http://127.0.0.1:8000/docs
+python scripts/daily_pipeline.py        # live forecast (needs internet)
 ```
 
-## Protokol evaluasi (berlaku untuk semua fase)
-- Target: Heat Index **algoritma NWS lengkap** (°F; °C juga tersedia). Rumus UTS (Rothfusz saja) salah untuk ~46% jam.
-- Latih/validasi 2023–2024, **uji hold-out seluruh 2025**. Tuning hanya memakai CV *rolling-origin* di 2023–2024 dengan jeda 24 jam.
-- Semua model dibandingkan dengan persistensi, seasonal naive 24 j, dan klimatologi bulan×jam; skill score dan uji Diebold-Mariano dilaporkan.
+## Data and limitations
+- **Weather data:** hourly data from [Open-Meteo](https://open-meteo.com/) (best-match reanalysis/forecast) at one grid point plus a 30-point grid over Jakarta, 2023–2025.
+- **NWP archive:** ECMWF IFS 0.25° archive from the Open-Meteo Previous Runs API, available from March 2024.
+- **Long-term trend:** ERA5 data for 1990–2025.
+- **Main limitation:** targets are model/reanalysis output, not station observations. Validation against BMKG stations is planned.
 
-## Hasil utama (uji 2025)
-
-| | UTS (SVR, fitur jam t) | Versi lanjutan |
-|---|---|---|
-| RMSE 1 jam | 2,84 °F (skill 0,03 vs persistensi) | **1,87 °F** (LightGBM, skill 0,36) |
-| RMSE 24 jam | – | 3,44 °F (skill 0,10 vs baseline terbaik) |
-| RMSE 72 jam | – | 3,69–3,74 °F (skill ~0,02–0,04) |
-| Interval 95% | – | coverage 0,93–0,95 (CQR), 0,95 (ACI) |
-| Peringatan hari panas H+1 | – | BSS 0,12, ROC-AUC 0,74 (lemah) |
-
-Rincian dan interpretasi ada di sel "Kesimpulan" tiap notebook dan di `RINGKASAN_HASIL.md`.
-
-## Keterbatasan
-Data adalah keluaran model/reanalisis Open-Meteo pada satu titik grid, bukan observasi stasiun. Akurasi berarti meniru sumber tersebut. Fase 5 menyiapkan validasi BMKG dan perluasan spasial.
+**Stack:** Python, pandas, scikit-learn, LightGBM, statsmodels, PyTorch, SHAP, Optuna, FastAPI, Streamlit, Docker, GitHub Actions.
