@@ -1,0 +1,20 @@
+# Lingkungan Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Cache unduhan sementara
+data/_history_parts/
+data/grid/_*
+
+# Model: hanya bundle produksi yang ikut repo (model lain bisa dilatih ulang lewat notebook)
+models/*
+!models/hi_bundle_nwp.joblib
+!models/lgbm_best_params.json
+
+# Lain-lain
+*.zip
+.DS_Store
+Thumbs.db

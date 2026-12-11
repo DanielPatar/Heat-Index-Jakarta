@@ -1,0 +1,9 @@
+A,B,DM,p-value,"A lebih baik (p<0,05)"
+LightGBM (Optuna),HistGradientBoosting,-2.5359142782615365,0.011232650432043348,True
+LightGBM (Optuna),LightGBM (default),-6.208820673292018,5.581115723442856e-10,True
+LightGBM (Optuna),Random Forest (fitur lengkap),-6.0709467669318915,1.3244622808668e-09,True
+LightGBM (Optuna),SVR RBF (fitur lengkap),-8.977586289137601,3.343018185287322e-19,True
+LightGBM (Optuna),Ridge (fitur lengkap),-16.759010115802834,4.483231199286241e-62,True
+LightGBM (Optuna),SVR RBF (fitur UTS),-28.085116192382085,2.95583497941911e-166,True
+LightGBM (Optuna),Persistensi,-31.284566024254122,9.129965148178642e-204,True
+SVR RBF (fitur UTS),Persistensi,-7.9571020509376185,1.980662346666343e-15,True
